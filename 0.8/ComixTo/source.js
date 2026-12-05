@@ -1620,25 +1620,29 @@ var _Sources = (() => {
     "_WBWombat",
     "crypto"
   ];
-  function moduleBody(src, importVar = "__chunk") {
+  function moduleBody(src, importVar = "__chunk", resolveImports = false) {
     const m = /export\{([^}]*)\};?\s*$/.exec(src);
     if (!m) throw new Error("apicore: no trailing export");
     const ret = m[1].split(",").map((p) => {
       const [local, exported] = p.trim().split(/\s+as\s+/);
       return `${JSON.stringify(exported ?? local)}:${local}`;
     }).join(",");
-    const body = (src.slice(0, m.index) + `;return {${ret}};`).replace(/import\{([^}]*)\}from"[^"]*";/g, (_, names) => "const {" + names.split(",").map((p) => {
+    const body = (src.slice(0, m.index) + `;return {${ret}};`).replace(/import\{([^}]*)\}from"([^"]*)";/g, (_, names, specifier) => "const {" + names.split(",").map((p) => {
       const [imported, local] = p.trim().split(/\s+as\s+/);
       return `${imported}:${local ?? imported}`;
-    }).join(",") + `}=${importVar};`);
+    }).join(",") + `}=${resolveImports ? importVar + "(" + JSON.stringify(specifier) + ")" : importVar};`);
     if (/\bimport(?:\s|[{(*"']|\.meta)/.test(body)) throw new Error("apicore: unexpected extra imports");
     return body;
   }
-  function apicoreImport(src) {
-    return /import\{[^}]*\}from"([^"]+)"/.exec(src)?.[1] ?? null;
+  function apicoreImports(src) {
+    const imports = [];
+    const pattern = /import\{[^}]*\}from"([^"]+)"/g;
+    let match;
+    while (match = pattern.exec(src)) if (!imports.includes(match[1])) imports.push(match[1]);
+    return imports;
   }
   var noop = () => void 0;
-  function boot(apicoreSrc, chunkSrc, net, onBuffer) {
+  function boot(graph, net, onBuffer, preload = []) {
     const apis = [];
     const RealProxy = Proxy;
     const ProxyWatch = new RealProxy(RealProxy, {
@@ -1742,7 +1746,7 @@ var _Sources = (() => {
         addEventListener: noop,
         removeEventListener: noop
       },
-      navigator: { userAgent: UA, language: "en-US", languages: ["en-US"], cookieEnabled: true, webdriver: false, product: "Gecko", platform: "iPhone", onLine: true },
+      navigator: { appCodeName: "Mozilla", userAgent: UA, language: "en-US", languages: ["en-US"], cookieEnabled: true, webdriver: false, product: "Gecko", platform: "iPhone", onLine: true },
       location: { href: "https://comix.to/", origin: "https://comix.to", protocol: "https:", host: "comix.to", hostname: "comix.to", port: "", pathname: "/", search: "", hash: "", reload: noop, assign: noop, replace: noop },
       history: { pushState: noop, replaceState: noop, back: noop },
       screen: { width: 390, height: 844 },
@@ -1786,9 +1790,27 @@ var _Sources = (() => {
       })
     };
     win.window = win.self = win.globalThis = win;
-    const chunk = new Function(...GLOBALS, `"use strict";${moduleBody(chunkSrc)}`)(...GLOBALS.map((g) => win[g]));
-    const factory = new Function("__chunk", ...GLOBALS, `"use strict";${moduleBody(apicoreSrc)}`);
-    factory(chunk, ...GLOBALS.map((g) => win[g]));
+    const loaded = /* @__PURE__ */ Object.create(null);
+    const loading = /* @__PURE__ */ new Set();
+    if (Object.keys(graph.modules).length > 12) throw new Error("apicore resource limit: modules");
+    const load = (id) => {
+      if (loading.has(id)) throw new Error("apicore: cyclic module imports are unsupported");
+      if (Object.prototype.hasOwnProperty.call(loaded, id)) return loaded[id];
+      const module = graph.modules[id];
+      if (!module) throw new Error("apicore: missing module dependency");
+      loading.add(id);
+      const getImport = (specifier) => {
+        if (!Object.prototype.hasOwnProperty.call(module.imports, specifier)) throw new Error("apicore: unresolved module import");
+        return load(module.imports[specifier]);
+      };
+      for (const specifier of apicoreImports(module.source)) getImport(specifier);
+      const factory = new Function("__imports", ...GLOBALS, `"use strict";${moduleBody(module.source, "__imports", true)}`);
+      loaded[id] = factory(getImport, ...GLOBALS.map((g) => win[g]));
+      loading.delete(id);
+      return loaded[id];
+    };
+    for (const id of preload) load(id);
+    load(graph.entry);
     return { apis };
   }
   async function settle(p, turns = 5e3) {
@@ -1816,17 +1838,17 @@ var _Sources = (() => {
     for (let i = 0; i < 8; i++) out.push((b[off + 4 * i] << 24 | b[off + 4 * i + 1] << 16 | b[off + 4 * i + 2] << 8 | b[off + 4 * i + 3]) >>> 0);
     return out;
   };
-  async function extractApicoreKeys(apicoreSrc, chunkSrc) {
+  async function extractApicoreModuleKeys(graph, preload = []) {
     const candidates = [];
     const requests = [];
     let respond = null;
-    const { apis } = boot(apicoreSrc, chunkSrc, (url, method) => {
+    const { apis } = boot(graph, (url, method) => {
       requests.push({ url, method });
       return respond?.(url);
     }, (u) => {
       if (candidates.length >= 256) throw new Error("apicore resource limit: key buffers");
       candidates.push(u);
-    });
+    }, preload);
     const probe = "/manga/__probe__";
     let get2 = null;
     let attempts = 0;
@@ -1994,11 +2016,28 @@ var _Sources = (() => {
         }
       }
       if (!apicore) throw new Error("Comix key discovery: apicore module not found; update the extension");
-      const source = await fetchText(apicore);
-      const helper = apicoreImport(source);
-      if (!helper) throw new Error("Comix key discovery: apicore helper import not found");
-      const chunk = await fetchText(assetUrl(helper, apicore));
-      const keys = await extractApicoreKeys(source, chunk);
+      const graph = { entry: apicore, modules: /* @__PURE__ */ Object.create(null) };
+      const visiting = /* @__PURE__ */ new Set();
+      let totalChars = 0;
+      const visit = async (url) => {
+        if (visiting.has(url)) throw new Error("Comix key discovery: cyclic module imports are unsupported");
+        if (graph.modules[url]) return;
+        if (Object.keys(graph.modules).length >= 12) throw new Error("Comix key discovery: module count limit exceeded");
+        visiting.add(url);
+        const source = await fetchText(url);
+        totalChars += source.length;
+        if (totalChars > 8 * 1024 * 1024) throw new Error("Comix key discovery: module graph is too large");
+        const imports = /* @__PURE__ */ Object.create(null);
+        graph.modules[url] = { source, imports };
+        for (const specifier of apicoreImports(source)) {
+          const dependency = assetUrl(specifier, url);
+          imports[specifier] = dependency;
+          await visit(dependency);
+        }
+        visiting.delete(url);
+      };
+      await visit(apicore);
+      const keys = await extractApicoreModuleKeys(graph);
       if (!validApicoreKeys(keys)) throw new Error("Comix key extraction returned invalid key material");
       return { schema: 1, assetUrl: apicore, fetchedAt: this.now(), keys };
     }
@@ -4148,7 +4187,7 @@ var _Sources = (() => {
     return /^https?:\/\/([^/]+\.)?comix\.to(\/|$|\?|#)/i.test(url ?? "");
   }
   var ComixToInfo = {
-    version: "1.9.34",
+    version: "1.9.35",
     name: "ComixTo",
     icon: "icon.png",
     author: "acepilot147",
