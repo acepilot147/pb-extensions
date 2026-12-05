@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const require = createRequire(import.meta.url);
-const [apicore = 'experiment/live/assets/apicore-tnfy0u-DTgTZszb.js', helper = 'experiment/live/assets/tnfy0u-B1Ozv2t7.js'] = process.argv.slice(2);
+const [apicore = 'experiment/live/assets/tpk7dj/apicore-tpk7dj-CH4pG4E9.js', helper = 'experiment/live/assets/tpk7dj/tpk7dj-C6kMfSQb.js'] = process.argv.slice(2);
 for (const file of [apicore, helper]) {
     if (!existsSync(resolve(root, file))) throw Error(`Missing real fixture ${file}; see experiment/live/fixture-README.md. This gate never downloads assets or silently skips E2E.`);
 }

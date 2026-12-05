@@ -44,7 +44,7 @@ function setup({ state = new Map(), mode = 'rotate' } = {}) {
         } },
         './Telemetry': { emit: event => telemetry.push(event) },
         './WafSolver': { solveWafCaptcha: async () => { throw Error('unexpected WAF solver'); } },
-        './ComixApicore': { apicoreImport: s => /from"([^"]+)"/.exec(s)?.[1], extractApicoreKeys: async () => rotated },
+        './ComixApicore': { apicoreImports: s => [...s.matchAll(/import\{[^}]*\}from"([^"]+)"/g)].map(m => m[1]), extractApicoreModuleKeys: async () => rotated },
     };
     function load(name) {
         if (name in overrides) return overrides[name];

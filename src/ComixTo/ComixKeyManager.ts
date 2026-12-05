@@ -1,4 +1,4 @@
-import { extractApicoreKeys, apicoreImport, ApicoreKeys } from "./ComixApicore";
+import { extractApicoreModuleKeys, apicoreImports, ApicoreKeys, ApicoreModuleGraph } from "./ComixApicore";
 
 export const COMIX_KEYS_CACHE = "comix_live_keys_v1";
 const ORIGIN = "https://comix.to";
@@ -113,11 +113,28 @@ export class ComixKeyManager {
             if (ref) { apicore = assetUrl(ref, main); break; }
         }
         if (!apicore) throw new Error("Comix key discovery: apicore module not found; update the extension");
-        const source = await fetchText(apicore);
-        const helper = apicoreImport(source);
-        if (!helper) throw new Error("Comix key discovery: apicore helper import not found");
-        const chunk = await fetchText(assetUrl(helper, apicore));
-        const keys = await extractApicoreKeys(source, chunk);
+        const graph: ApicoreModuleGraph = { entry: apicore, modules: Object.create(null) };
+        const visiting = new Set<string>();
+        let totalChars = 0;
+        const visit = async (url: string): Promise<void> => {
+            if (visiting.has(url)) throw new Error("Comix key discovery: cyclic module imports are unsupported");
+            if (graph.modules[url]) return;
+            if (Object.keys(graph.modules).length >= 12) throw new Error("Comix key discovery: module count limit exceeded");
+            visiting.add(url);
+            const source = await fetchText(url);
+            totalChars += source.length;
+            if (totalChars > 8 * 1024 * 1024) throw new Error("Comix key discovery: module graph is too large");
+            const imports: Record<string, string> = Object.create(null);
+            graph.modules[url] = { source, imports };
+            for (const specifier of apicoreImports(source)) {
+                const dependency = assetUrl(specifier, url);
+                imports[specifier] = dependency;
+                await visit(dependency);
+            }
+            visiting.delete(url);
+        };
+        await visit(apicore);
+        const keys = await extractApicoreModuleKeys(graph);
         if (!validApicoreKeys(keys)) throw new Error("Comix key extraction returned invalid key material");
         return { schema: 1, assetUrl: apicore, fetchedAt: this.now(), keys };
     }

@@ -1,5 +1,33 @@
 # Genuine Comix static fixtures
 
+## Active regression fixture: `tpk7dj`
+
+`npm run verify:keys` now uses `assets/tpk7dj/`, with `provenance.json`
+recording source URLs and SHA-256 for six genuine HTTP 200 response bodies.
+All JavaScript URLs are under
+`https://comix.to/assets/build/35595e3de3c99889c1aa70/dist/`:
+
+```text
+homepage.html
+  main-tpk7dj-Dej6IoHZ.js
+    apicore-tpk7dj-CH4pG4E9.js
+      tpk7dj-C6kMfSQb.js
+        tpk7dj-mJk7_5Xw.js
+      secure-tpk7dj-CsPVu-RL.js
+```
+
+Keep the complete dependency set and manifest together. The source tests load
+reachable modules by literal import specifier, resolving each relative to its
+importer; treating the first imported vendor module as a standalone helper is
+incorrect for this build. The secure module also uses `navigator.appCodeName`
+in its bytecode decoder. Actual extraction verifies the `g6z.` key against the
+site modules' own tokens and planted encrypted Unicode payloads.
+
+The saved third-party files remain gitignored. Acquisition fetches static assets
+only; runtime checks and any live API smoke test are separate operations.
+
+## Legacy standalone-helper fixture: `tnfy0u`
+
 Captured **2026-10-25 04:35–04:37 UTC** from public HTTPS responses. These are unmodified response bodies, not generated stand-ins. The observed filename build ID is **`tnfy0u`**, not the baked `tnd60v` build. The static directory ID is a separate value: `35595e3de3c99889c1aa70`.
 
 ## Saved files and provenance

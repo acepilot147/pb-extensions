@@ -2,7 +2,7 @@
 // decryption keys, so a key rotation can be followed in-app.
 //
 // Since build tnd60v (2026-10-23) comix builds its keys at runtime inside
-// apicore-*.js (javascript-obfuscator, plain JS): one Uint8Array of
+// apicore-*.js or an imported secure module: one Uint8Array of
 // [inner HMAC midstate 32 B][outer midstate 32 B][XOR table 1024 B]. The
 // algorithms are the ones in ComixFastSigner / ComixFastDecrypt; only the keys
 // change. Rather than parse the obfuscation, we evaluate the module with fake
@@ -27,6 +27,11 @@ export interface ApicoreKeys extends SignerKeys {
     table: number[];
 }
 
+export interface ApicoreModuleGraph {
+    entry: string;
+    modules: Record<string, { source: string; imports: Record<string, string> }>;
+}
+
 interface FakeResponse { status: number; headers: Record<string, string>; body: string }
 type Net = (url: string, method: string) => FakeResponse | undefined;
 
@@ -46,30 +51,39 @@ const GLOBALS = [
  * An ES module as a function body: `import {a as b} from "./x.js"` becomes a
  * destructure of `importVar`, the trailing `export {x as y}` becomes a return.
  */
-export function moduleBody(src: string, importVar = "__chunk"): string {
+export function moduleBody(src: string, importVar = "__chunk", resolveImports = false): string {
     const m = /export\{([^}]*)\};?\s*$/.exec(src);
     if (!m) throw new Error("apicore: no trailing export");
     const ret = m[1]!.split(",").map((p) => {
         const [local, exported] = p.trim().split(/\s+as\s+/);
         return `${JSON.stringify(exported ?? local)}:${local}`;
     }).join(",");
-    const body = (src.slice(0, m.index) + `;return {${ret}};`).replace(/import\{([^}]*)\}from"[^"]*";/g, (_, names: string) =>
+    const body = (src.slice(0, m.index) + `;return {${ret}};`).replace(/import\{([^}]*)\}from"([^"]*)";/g, (_, names: string, specifier: string) =>
         "const {" + names.split(",").map((p) => {
             const [imported, local] = p.trim().split(/\s+as\s+/);
             return `${imported}:${local ?? imported}`;
-        }).join(",") + `}=${importVar};`);
+        }).join(",") + `}=${resolveImports ? importVar + "(" + JSON.stringify(specifier) + ")" : importVar};`);
     if (/\bimport(?:\s|[{(*"']|\.meta)/.test(body)) throw new Error("apicore: unexpected extra imports");
     return body;
 }
 
 /** The relative module apicore imports its runtime helpers from (e.g. "./tnf4oa-Bs8I3sZv.js"). */
 export function apicoreImport(src: string): string | null {
-    return /import\{[^}]*\}from"([^"]+)"/.exec(src)?.[1] ?? null;
+    return apicoreImports(src)[0] ?? null;
+}
+
+/** Current builds split crypto and runtime helpers across multiple modules. */
+export function apicoreImports(src: string): string[] {
+    const imports: string[] = [];
+    const pattern = /import\{[^}]*\}from"([^"]+)"/g;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(src))) if (!imports.includes(match[1]!)) imports.push(match[1]!);
+    return imports;
 }
 
 const noop = () => undefined;
 
-function boot(apicoreSrc: string, chunkSrc: string, net: Net, onBuffer: (u: Uint8Array) => void): { apis: any[] } {
+function boot(graph: ApicoreModuleGraph, net: Net, onBuffer: (u: Uint8Array) => void, preload: string[] = []): { apis: any[] } {
     const apis: any[] = [];
     const RealProxy = Proxy;
     const ProxyWatch = new RealProxy(RealProxy, {
@@ -128,7 +142,7 @@ function boot(apicoreSrc: string, chunkSrc: string, net: Net, onBuffer: (u: Uint
             createElement: element, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
             getElementsByTagName: () => [], addEventListener: noop, removeEventListener: noop,
         },
-        navigator: { userAgent: UA, language: "en-US", languages: ["en-US"], cookieEnabled: true, webdriver: false, product: "Gecko", platform: "iPhone", onLine: true },
+        navigator: { appCodeName: "Mozilla", userAgent: UA, language: "en-US", languages: ["en-US"], cookieEnabled: true, webdriver: false, product: "Gecko", platform: "iPhone", onLine: true },
         location: { href: "https://comix.to/", origin: "https://comix.to", protocol: "https:", host: "comix.to", hostname: "comix.to", port: "", pathname: "/", search: "", hash: "", reload: noop, assign: noop, replace: noop },
         history: { pushState: noop, replaceState: noop, back: noop },
         screen: { width: 390, height: 844 },
@@ -150,9 +164,27 @@ function boot(apicoreSrc: string, chunkSrc: string, net: Net, onBuffer: (u: Uint
     };
     win.window = win.self = win.globalThis = win;
 
-    const chunk = new Function(...GLOBALS, `"use strict";${moduleBody(chunkSrc)}`)(...GLOBALS.map((g) => win[g]));
-    const factory = new Function("__chunk", ...GLOBALS, `"use strict";${moduleBody(apicoreSrc)}`);
-    factory(chunk, ...GLOBALS.map((g) => win[g]));
+    const loaded: Record<string, any> = Object.create(null);
+    const loading = new Set<string>();
+    if (Object.keys(graph.modules).length > 12) throw new Error("apicore resource limit: modules");
+    const load = (id: string): any => {
+        if (loading.has(id)) throw new Error("apicore: cyclic module imports are unsupported");
+        if (Object.prototype.hasOwnProperty.call(loaded, id)) return loaded[id];
+        const module = graph.modules[id];
+        if (!module) throw new Error("apicore: missing module dependency");
+        loading.add(id);
+        const getImport = (specifier: string) => {
+            if (!Object.prototype.hasOwnProperty.call(module.imports, specifier)) throw new Error("apicore: unresolved module import");
+            return load(module.imports[specifier]!);
+        };
+        for (const specifier of apicoreImports(module.source)) getImport(specifier);
+        const factory = new Function("__imports", ...GLOBALS, `"use strict";${moduleBody(module.source, "__imports", true)}`);
+        loaded[id] = factory(getImport, ...GLOBALS.map((g) => win[g]));
+        loading.delete(id);
+        return loaded[id];
+    };
+    for (const id of preload) load(id);
+    load(graph.entry);
     return { apis };
 }
 
@@ -186,16 +218,25 @@ const words = (b: Uint8Array, off: number): number[] => {
  * its own decryption of a body encrypted with the extracted table.
  */
 export async function extractApicoreKeys(apicoreSrc: string, chunkSrc: string): Promise<ApicoreKeys> {
+    const imports: Record<string, string> = Object.create(null);
+    for (const specifier of apicoreImports(apicoreSrc)) imports[specifier] = "chunk";
+    return extractApicoreModuleKeys({ entry: "apicore", modules: {
+        apicore: { source: apicoreSrc, imports },
+        chunk: { source: chunkSrc, imports: Object.create(null) },
+    } }, ["chunk"]);
+}
+
+export async function extractApicoreModuleKeys(graph: ApicoreModuleGraph, preload: string[] = []): Promise<ApicoreKeys> {
     const candidates: Uint8Array[] = [];
     const requests: { url: string; method: string }[] = [];
     let respond: ((url: string) => FakeResponse) | null = null;
-    const { apis } = boot(apicoreSrc, chunkSrc, (url, method) => {
+    const { apis } = boot(graph, (url, method) => {
         requests.push({ url, method });
         return respond?.(url);
     }, (u) => {
         if (candidates.length >= 256) throw new Error("apicore resource limit: key buffers");
         candidates.push(u);
-    });
+    }, preload);
 
     // The raw client: the function that GETs /api/v1/<its argument> and signs it.
     const probe = "/manga/__probe__";

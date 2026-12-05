@@ -9,11 +9,13 @@ import { randomBytes, webcrypto } from "node:crypto";
 import vm from "node:vm";
 import { hmacMidstateSign, xorOffsetEncrypt } from "../crypto-pipeline/lib.mjs";
 
-const LIMITS = Object.freeze({ source: 2_000_000, scriptMs: 1500, totalMs: 15_000, functions: 160 });
+const LIMITS = Object.freeze({ source: 2_000_000, totalSource: 8_000_000, modules: 16, depth: 8,
+  imports: 64, scriptMs: 1500, totalMs: 15_000, functions: 256 });
+const NAMED_IMPORT = /import\s*\{([^}]*)\}\s*from\s*["']([^"']+)["'];?/g;
 
 // This intentionally supports only the saved bundles' named-import/export
 // form, not arbitrary ESM. All transformed source still executes in the VM.
-function moduleBody(source, allowImport) {
+function moduleBody(source, imports) {
   if (typeof source !== "string" || !source.length || source.length > LIMITS.source) {
     throw new Error("reference: missing or oversized module source");
   }
@@ -27,13 +29,17 @@ function moduleBody(source, allowImport) {
       return imports ? `${JSON.stringify(m[1])}:${m[2] ?? m[1]}` : `${JSON.stringify(m[2] ?? m[1])}:${m[1]}`;
     }).join(",");
   }
-  let imports = 0;
-  let body = source.slice(0, ending.index).replace(/import\s*\{([^}]*)\}\s*from\s*["']([^"']+)["'];?/g, (_, names, specifier) => {
-    if (!allowImport || ++imports > 1 || !/^\.\/[\w.-]+\.js$/.test(specifier)) {
-      throw new Error("reference: unexpected module import");
+  const used = new Set();
+  let body = source.slice(0, ending.index).replace(NAMED_IMPORT, (_, names, specifier) => {
+    if (!/^\.\/[\w.-]+\.js$/.test(specifier) || !Object.hasOwn(imports, specifier)) {
+      throw new Error("reference: unexpected or unmapped module import");
     }
-    return `const {${bindings(names, true)}} = __referenceChunk;`;
+    used.add(specifier);
+    return `const {${bindings(names, true)}} = __referenceModules[${JSON.stringify(imports[specifier])}];`;
   });
+  if (Object.keys(imports).some(specifier => !used.has(specifier))) {
+    throw new Error("reference: unused module import mapping");
+  }
   if (/\bimport\s*[({*"']|\bimport\.meta|\bexport\s/.test(body)) {
     throw new Error("reference: unsupported extra import/export");
   }
@@ -81,6 +87,7 @@ const SCAFFOLD = `(() => {
       getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], getElementsByTagName: () => [],
       addEventListener: noop, removeEventListener: noop },
     navigator: { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+      appCodeName: "Mozilla", appName: "Netscape",
       language: "en-US", languages: ["en-US"], cookieEnabled: true, webdriver: false, product: "Gecko", platform: "iPhone", onLine: true },
     location: { href: "https://comix.to/", origin: "https://comix.to", protocol: "https:", host: "comix.to", hostname: "comix.to",
       port: "", pathname: "/", search: "", hash: "", reload: noop, assign: noop, replace: noop },
@@ -139,9 +146,52 @@ const SCAFFOLD = `(() => {
   };
 })()`;
 
-function boot(apicoreSource, chunkSource) {
-  // Transform/validate both modules before running either one.
-  const chunkCode = moduleBody(chunkSource, false), apicoreCode = moduleBody(apicoreSource, true);
+function prepareGraph(graph) {
+  if (!graph || typeof graph.entry !== "string" || !graph.modules || typeof graph.modules !== "object") {
+    throw new Error("reference: invalid module graph");
+  }
+  const urls = Object.keys(graph.modules);
+  if (!urls.length || urls.length > LIMITS.modules) throw new Error("reference: module count limit");
+  const directory = new URL("./", graph.entry).href;
+  const compiled = new Map();
+  let total = 0, edges = 0;
+  for (const url of urls) {
+    const entry = graph.modules[url];
+    if (!/^https?:\/\//.test(url) || new URL(url).href !== url || new URL("./", url).href !== directory) {
+      throw new Error("reference: module URL outside graph directory");
+    }
+    if (!entry || !entry.imports || typeof entry.imports !== "object") throw new Error("reference: invalid module record");
+    const code = moduleBody(entry.source, entry.imports);
+    total += Buffer.byteLength(entry.source);
+    edges += Object.keys(entry.imports).length;
+    if (total > LIMITS.totalSource || edges > LIMITS.imports) throw new Error("reference: aggregate module graph limit");
+    for (const [specifier, target] of Object.entries(entry.imports)) {
+      if (target !== new URL(specifier, url).href || !Object.hasOwn(graph.modules, target)) {
+        throw new Error("reference: missing or mismatched module dependency");
+      }
+    }
+    compiled.set(url, new vm.Script(`__referenceModules[${JSON.stringify(url)}] = ${code}`, { filename: new URL(url).pathname.split("/").at(-1) }));
+  }
+  const visiting = new Set(), done = new Set(), order = [];
+  const visit = (url, depth) => {
+    if (depth > LIMITS.depth) throw new Error("reference: module graph depth limit");
+    if (visiting.has(url)) throw new Error("reference: cyclic module graph");
+    if (done.has(url)) return;
+    if (!compiled.has(url)) throw new Error("reference: missing entry module");
+    visiting.add(url);
+    for (const target of Object.values(graph.modules[url].imports)) visit(target, depth + 1);
+    visiting.delete(url);
+    done.add(url);
+    order.push(compiled.get(url));
+  };
+  visit(graph.entry, 0);
+  if (done.size !== urls.length) throw new Error("reference: unreachable supplied module");
+  return order;
+}
+
+function boot(graph) {
+  // Validate and compile every supplied module before executing any of them.
+  const scripts = prepareGraph(graph);
   const context = vm.createContext({
     URL, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, Blob,
     crypto: { getRandomValues: (array) => webcrypto.getRandomValues(array) },
@@ -149,11 +199,12 @@ function boot(apicoreSource, chunkSource) {
   const deadline = Date.now() + LIMITS.totalMs;
   function run(code, filename = "reference-harness.js") {
     if (Date.now() >= deadline) throw new Error("reference: extraction deadline exceeded");
-    return new vm.Script(code, { filename }).runInContext(context, { timeout: Math.min(LIMITS.scriptMs, Math.max(1, deadline - Date.now())) });
+    const script = typeof code === "string" ? new vm.Script(code, { filename }) : code;
+    return script.runInContext(context, { timeout: Math.min(LIMITS.scriptMs, Math.max(1, deadline - Date.now())) });
   }
   run(SCAFFOLD);
-  run(`globalThis.__referenceChunk = ${chunkCode}`, "saved-helper.js");
-  run(apicoreCode, "saved-apicore.js");
+  run("globalThis.__referenceModules = Object.create(null)");
+  for (const script of scripts) run(script);
   const count = run("__referenceHarness.collect()");
   if (!count || count > LIMITS.functions) throw new Error(`reference: invalid API function count ${count}`);
   return {
@@ -195,9 +246,21 @@ function signedMessage(url) {
   return query ? `${path}?${query}` : path;
 }
 
-/** Return keys only after independent signing and Unicode decryption gates. */
+/** Legacy two-file API; imports must still describe exactly one helper. */
 export async function extractKeys(apicoreSrc, chunkSrc) {
-  const realm = boot(apicoreSrc, chunkSrc);
+  const entry = "https://comix.to/reference/apicore.js", imports = {};
+  for (const match of String(apicoreSrc).matchAll(NAMED_IMPORT)) imports[match[2]] = new URL(match[2], entry).href;
+  if (Object.keys(imports).length > 1) throw new Error("reference: legacy extraction requires one helper");
+  // Validate the helper even if the entry is malformed or does not import it.
+  moduleBody(chunkSrc, {});
+  const modules = { [entry]: { source: apicoreSrc, imports } };
+  for (const url of Object.values(imports)) modules[url] = { source: chunkSrc, imports: {} };
+  return extractModuleKeys({ entry, modules });
+}
+
+/** Return keys only after independent signing and Unicode decryption gates. */
+export async function extractModuleKeys(graph) {
+  const realm = boot(graph);
   const probe = "/manga/__reference_probe__";
   let client = -1;
   for (let index = 0; index < realm.count; index++) {

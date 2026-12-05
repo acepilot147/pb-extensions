@@ -9,7 +9,7 @@ signing, fetching, retrying, and decoding inside that queue item.
 - Start with validated `comix_live_keys_v1` state, otherwise the baked keys.
 - A structured HTTP 403 `key_retired`, or failure to decode the supported
   encrypted envelope, triggers discovery: homepage → main module → apicore →
-  its helper chunk. Generic HTTP errors, WAF/captcha challenges, decoded API
+  its complete named-import dependency graph (including secure/runtime modules). Generic HTTP errors, WAF/captcha challenges, decoded API
   errors, and unsupported cipher versions do not trigger key discovery.
 - Extraction must reproduce four of apicore's own request tokens, including
   nested parameters, array parameters and Unicode. Its client must also decrypt
@@ -26,7 +26,12 @@ signing, fetching, retrying, and decoding inside that queue item.
 
 Discovery accepts only HTTPS `comix.to/assets/…/*.js` URLs. It rejects external
 origins, encoded/traversal-to-non-asset paths, query/fragment references, oversized
-bodies, and unexpected module layouts. Unrelated external module/main script
+bodies, and unexpected module layouts. The dependency graph is limited to twelve
+modules and eight MiB of source characters, with a three-MiB per-body limit.
+Shared dependencies load once; cyclic imports fail explicitly. All modules share
+the same fake browser environment, including `navigator.appCodeName`, which the
+current secure module uses when decoding its bytecode.
+Unrelated external module/main script
 tags on the homepage are skipped; apicore/helper dependencies still must pass
 strict origin checks. Rejected dependency errors identify the hostname, not
 credentials or URL query values. Downloaded JavaScript is not persisted.

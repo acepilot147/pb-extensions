@@ -3,6 +3,17 @@ import { test } from 'node:test';
 import { bareRealm, loadTs } from './runtime-test-utils.mjs';
 
 const api = () => loadTs(bareRealm(), 'ComixApicore');
+test('module graph binds each import to its own namespace and evaluates shared dependencies once', async () => {
+    const { extractApicoreModuleKeys } = api();
+    assert.equal(typeof extractApicoreModuleKeys, 'function');
+    const graph = { entry: 'entry', modules: {
+        entry: { source: 'import{n as a}from"./left.js";import{n as b}from"./right.js";if(a!==7||b!==9||globalThis.count!==1)throw Error("incorrect imports");const x=1;export{x};', imports: { './left.js': 'left', './right.js': 'right' } },
+        left: { source: 'import{n}from"./shared.js";const v=n+2;export{v as n};', imports: { './shared.js': 'shared' } },
+        right: { source: 'import{n}from"./shared.js";const v=n+4;export{v as n};', imports: { './shared.js': 'shared' } },
+        shared: { source: 'globalThis.count=(globalThis.count||0)+1;if(typeof App!=="undefined")throw Error("App exposed");const n=5;export{n};', imports: {} },
+    }};
+    await assert.rejects(extractApicoreModuleKeys(graph), /no signing client found/);
+});
 test('rejects unsupported module formats instead of executing extra imports', () => {
     const { moduleBody } = api();
     assert.throws(() => moduleBody('export default 1'), /no trailing export/);
@@ -11,6 +22,9 @@ test('rejects unsupported module formats instead of executing extra imports', ()
 });
 test('helper chunk sees the same fake global as apicore', async () => {
     await assert.rejects(api().extractApicoreKeys('import{n}from"./helper.js";if(n!==globalThis)throw Error("helper escaped fake global");const x=1;export{x};', 'const n=globalThis;export{n};'), /no signing client found/);
+});
+test('secure bytecode environment receives the standard navigator appCodeName', async () => {
+    await assert.rejects(api().extractApicoreKeys('if(navigator.appCodeName!=="Mozilla")throw Error("wrong appCodeName");const n=1;export{n};', 'const n=1;export{n};'), /no signing client found/);
 });
 test('a non-settling API cannot hang extraction forever', { timeout: 2000 }, async () => {
     await assert.rejects(api().extractApicoreKeys('new Proxy({get:()=>new Promise(()=>{})},{});const x=1;export{x};', 'const n=1;export{n};'), /no signing client found/);

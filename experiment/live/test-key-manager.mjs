@@ -11,6 +11,7 @@ const keys = () => ({ prefix: 'new.', macBytes: 12, istate: Array(8).fill(1), os
 const root = 'https://comix.to/assets/build/test/dist/';
 function setup({ stored, extraction = keys, storeError = false } = {}) {
     let value = stored, extracts = 0, reads = 0, writes = 0, now = 100000;
+    const graphs = [];
     const realm = vm.createContext({});
     assert.ok(existsSync(source), 'ComixKeyManager implementation must exist');
     const code = ts.transpileModule(readFileSync(source, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText;
@@ -20,6 +21,8 @@ function setup({ stored, extraction = keys, storeError = false } = {}) {
         return {
             apicoreImport: s => /from"([^"]+)"/.exec(s)?.[1] ?? null,
             extractApicoreKeys: async () => { extracts++; return extraction(); },
+            apicoreImports: s => [...s.matchAll(/import\{[^}]*\}from"([^"]+)"/g)].map(m => m[1]),
+            extractApicoreModuleKeys: async graph => { graphs.push(graph); extracts++; return extraction(graph); },
         };
     });
     const state = { retrieve: async () => { reads++; return value; }, store: async (_, v) => { writes++; if (storeError) throw Error('disk full'); value = v; } };
@@ -32,7 +35,7 @@ function setup({ stored, extraction = keys, storeError = false } = {}) {
         [`${root}helpers-xyz.js`]: 'const a=1;export{a};',
     };
     const fetch = async url => { urls.push(url); assert.ok(url in pages, `unexpected URL ${url}`); return pages[url]; };
-    return { manager, state, fetch, pages, urls, exports, counts: () => ({ extracts, reads, writes }), stored: () => value };
+    return { manager, state, fetch, pages, urls, graphs, exports, counts: () => ({ extracts, reads, writes }), stored: () => value };
 }
 
 test('discover, validate, activate atomically, then reuse persisted keys after restart', async () => {
@@ -50,6 +53,45 @@ test('discover, validate, activate atomically, then reuse persisted keys after r
     assert.equal((await restart.manager.current()).keys.prefix, 'new.');
     assert.deepEqual(restart.urls, []);
     assert.equal(restart.counts().extracts, 0);
+});
+
+test('discovers every named import and nested dependency exactly once', async () => {
+    const x = setup();
+    x.pages[`${root}apicore-test-xyz.js`] = 'import{a}from"./helpers-xyz.js";import{b}from"./secure-xyz.js";export{a,b};';
+    x.pages[`${root}helpers-xyz.js`] = 'import{n}from"./runtime-xyz.js";const a=n;export{a};';
+    x.pages[`${root}secure-xyz.js`] = 'import{n}from"./runtime-xyz.js";const b=n;export{b};';
+    x.pages[`${root}runtime-xyz.js`] = 'const n=1;export{n};';
+    const candidate = await x.manager.discover(x.fetch);
+    assert.equal(candidate.keys.prefix, 'new.');
+    assert.equal(x.urls.length, 6);
+    assert.equal(x.urls.filter(u => u.endsWith('/runtime-xyz.js')).length, 1);
+    assert.equal(x.graphs[0].entry, `${root}apicore-test-xyz.js`);
+    assert.equal(x.graphs[0].modules[`${root}helpers-xyz.js`].imports['./runtime-xyz.js'], `${root}runtime-xyz.js`);
+    assert.equal(x.counts().writes, 0);
+});
+
+test('nested imports retain origin checks and cycles fail before extraction', async () => {
+    const x = setup();
+    x.pages[`${root}helpers-xyz.js`] = 'import{a}from"https://evil.invalid/assets/runtime.js";export{a};';
+    await assert.rejects(x.manager.discover(x.fetch), /origin is not allowed/);
+    assert.equal(x.counts().extracts, 0);
+    x.pages[`${root}helpers-xyz.js`] = 'import{a}from"./apicore-test-xyz.js";export{a};';
+    await assert.rejects(x.manager.discover(x.fetch), /cyclic module/);
+    assert.equal(x.counts().extracts, 0);
+});
+
+test('module count and aggregate source-size budgets stop recursive discovery', async () => {
+    const many = setup();
+    many.pages[`${root}apicore-test-xyz.js`] = 'import{a}from"./part-0.js";export{a};';
+    for (let i = 0; i < 13; i++) many.pages[`${root}part-${i}.js`] = `import{a}from"./part-${i+1}.js";export{a};`;
+    await assert.rejects(many.manager.discover(many.fetch), /module count limit/);
+    assert.equal(many.urls.length, 14, 'homepage + main + at most twelve modules');
+    assert.equal(many.counts().extracts, 0);
+    const big = setup();
+    big.pages[`${root}apicore-test-xyz.js`] = 'import{a}from"./part-0.js";export{a};';
+    for (let i = 0; i < 5; i++) big.pages[`${root}part-${i}.js`] = `import{a}from"./part-${i+1}.js";` + ' '.repeat(2*1024*1024) + 'export{a};';
+    await assert.rejects(big.manager.discover(big.fetch), /graph is too large/);
+    assert.equal(big.counts().extracts, 0);
 });
 
 test('concurrent refreshes share one discovery and later requests can refresh immediately', async () => {
