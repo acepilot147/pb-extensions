@@ -730,8 +730,9 @@ var _Sources = (() => {
   var import_types = __toESM(require_lib());
 
   // src/ComixTo/Common.ts
-  var API_BASE = "https://comix.to/api/v1";
-  var DOMAIN = "https://comix.to";
+  var HOST = "comix.li";
+  var DOMAIN = `https://${HOST}`;
+  var API_BASE = `${DOMAIN}/api/v1`;
   function resolveSiteUrl(path) {
     if (/^https?:\/\//i.test(path)) return path;
     if (path.startsWith("//")) return `https:${path}`;
@@ -1712,7 +1713,7 @@ var _Sources = (() => {
       }
       send() {
         Promise.resolve().then(() => {
-          const url = /^https?:/.test(this.url) ? this.url : "https://comix.to" + (this.url.startsWith("/") ? "" : "/") + this.url;
+          const url = /^https?:/.test(this.url) ? this.url : DOMAIN + (this.url.startsWith("/") ? "" : "/") + this.url;
           const r = net(url, this.method.toUpperCase()) ?? OK;
           this.status = r.status;
           this.statusText = "OK";
@@ -1747,7 +1748,7 @@ var _Sources = (() => {
         removeEventListener: noop
       },
       navigator: { appCodeName: "Mozilla", userAgent: UA, language: "en-US", languages: ["en-US"], cookieEnabled: true, webdriver: false, product: "Gecko", platform: "iPhone", onLine: true },
-      location: { href: "https://comix.to/", origin: "https://comix.to", protocol: "https:", host: "comix.to", hostname: "comix.to", port: "", pathname: "/", search: "", hash: "", reload: noop, assign: noop, replace: noop },
+      location: { href: DOMAIN + "/", origin: DOMAIN, protocol: "https:", host: HOST, hostname: HOST, port: "", pathname: "/", search: "", hash: "", reload: noop, assign: noop, replace: noop },
       history: { pushState: noop, replaceState: noop, back: noop },
       screen: { width: 390, height: 844 },
       XMLHttpRequest: XHR,
@@ -1863,7 +1864,7 @@ var _Sources = (() => {
         } catch {
         }
         const r2 = requests[0];
-        if (r2 && r2.method === "GET" && r2.url.split("?")[0] === "https://comix.to/api/v1" + probe && /[?&]_=/.test(r2.url)) get2 = f;
+        if (r2 && r2.method === "GET" && r2.url.split("?")[0] === API_BASE + probe && /[?&]_=/.test(r2.url)) get2 = f;
       }
       if (get2) break;
     }
@@ -1919,7 +1920,7 @@ var _Sources = (() => {
 
   // src/ComixTo/ComixKeyManager.ts
   var COMIX_KEYS_CACHE = "comix_live_keys_v1";
-  var ORIGIN = "https://comix.to";
+  var ORIGIN = DOMAIN;
   function assetUrl(ref, base) {
     if (/[\\\s?#%]/.test(ref) || ref.startsWith("//")) throw new Error("Comix key asset URL is not allowed");
     let path;
@@ -2773,7 +2774,6 @@ var _Sources = (() => {
   }
 
   // src/ComixTo/WafSolver.ts
-  var DOMAIN2 = "https://comix.to";
   var SHAPES = [
     "AAAAAH4AAAAAAAAf8AAAAAAAA/+AAAAAAAB//AAAAAAAB//gAAAAAAB//gAAAA8AB//wAAAB+AD//wAAAD/gD//+AAAH/gD///wAAH/wD///8AAP/4D///+AAP/8H////AAP/+H////AAP/+H////AAP//H////AAf//n////AB///3///+AH///3///8AP///////wAf///////gA///////+AA///////4AA///////wAA////////wAf////////8f////////+P////////+H/////////A/////////AB////////AAAf//////AAA//////+AAB//////8AAH//////4AAP//////wAAf//////gAB//////+AAD//////8AAH//////8AAP//////8AAf//////8AAf///9//8AAf///9//8AA////87/8AAf///85/4AAf///48/4AAP///48fwAAD///48HAAAAA//4+AAAAAA//w+AAAAAAf/w+AAAAAAf/w+AAAAAAP/h+AAAAAAH/B+AAAAAAD8B4AAAAAAAADwAAAAAAAADAAAAAAAAACAAAAAAAAAAAAAA",
     "AAAAAAAAAAAAAAAAAAAAAAAABwAAAAAAAAH8AAAAAAAAP+AAAAAAAAf/AAAAAAAB//gAAAAAAH//4AAAAAf/////AAAB//////gAAB//////wAAD//////wAAD//////4AAD//////4AAD//////4AAD//////4AAH//////4AAH//////4AAH//////8AAP//////+AAf///////AB////////gD////////wH////////4H////////8P////////8P////////8P////////8P////////8H////////8D////////4D////////wB////////wB////////gA////////gA////////gA////////gA////////gA////////gB////////gB////////gB////////wB////////wB////////gB////////gA////////AAf//////+AAH//////8AAA//////AAAAP////8AAAAH////4AAAAD////4AAAAD////wAAAAB////wAAAAB////gAAAAA//f/gAAAAAf4D/AAAAAAHAAcAAAAAAAAAAAAAAAAAAAAAAA",
@@ -3124,7 +3124,7 @@ var _Sources = (() => {
     if (response.status < 200 || response.status >= 300) throw new WafSolveError(`the check page returned HTTP ${response.status}`);
     return JSON.parse(response.data ?? "null");
   };
-  var get = (requestManager, path, headers = {}) => requestManager.schedule(App.createRequest({ url: `${DOMAIN2}${path}`, method: "GET", headers }), 1);
+  var get = (requestManager, path, headers = {}) => requestManager.schedule(App.createRequest({ url: `${DOMAIN}${path}`, method: "GET", headers }), 1);
   var round = async (requestManager) => {
     let best = null;
     for (let i = 0; i < CHALLENGES_PER_ROUND; i++) {
@@ -3140,7 +3140,7 @@ var _Sources = (() => {
     }
     if (!best?.answer) return false;
     const request = App.createRequest({
-      url: `${DOMAIN2}/@waf/verify`,
+      url: `${DOMAIN}/@waf/verify`,
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       data: JSON.stringify({ captcha_id: best.challenge.captcha_id, ...best.answer })
@@ -3161,13 +3161,13 @@ var _Sources = (() => {
       const store = requestManager.cookieStore;
       if (!store) return;
       for (const c of store.getAllCookies()) {
-        if (c.name === "waf_pass" && c.domain.replace(/^\./, "").endsWith("comix.to") && c.value !== value) store.removeCookie(c);
+        if (c.name === "waf_pass" && c.domain.replace(/^\./, "").endsWith(HOST) && c.value !== value) store.removeCookie(c);
       }
       if (store.getAllCookies().some((c) => c.name === "waf_pass" && c.value === value)) return;
       store.addCookie(App.createCookie({
         name: "waf_pass",
         value,
-        domain: "comix.to",
+        domain: HOST,
         path: "/",
         expires: fromValue ? new Date(Number(fromValue[1]) * 1e3) : new Date(Date.now() + 5 * 60 * 1e3)
       }));
@@ -3203,7 +3203,7 @@ var _Sources = (() => {
     return fastGenerateHash(rawPath, keys);
   }
   function signUrl(url, keys) {
-    const path = url.replace("https://comix.to/api/v1", "").split("?")[0];
+    const path = url.replace(API_BASE, "").split("?")[0];
     if (!isSignedPath(path)) return url;
     const q = url.indexOf("?");
     if (q >= 0) {
@@ -3288,7 +3288,7 @@ var _Sources = (() => {
     } catch {
       cookies = null;
     }
-    const pass = cookies?.find((c) => c.name === "waf_pass" && c.domain.replace(/^\./, "").endsWith("comix.to"));
+    const pass = cookies?.find((c) => c.name === "waf_pass" && c.domain.replace(/^\./, "").endsWith(HOST));
     const expiry = pass ? wafPassExpiry(pass) : null;
     const now = Date.now();
     const autoSolveFailure = lastWafSolve && !lastWafSolve.ok && now - lastWafSolve.at < SOLVE_RETRY_MS ? lastWafSolve.reason : null;
@@ -3314,7 +3314,7 @@ var _Sources = (() => {
       headers: {
         "Accept": "application/json",
         "X-Requested-With": "XMLHttpRequest",
-        "Referer": "https://comix.to/"
+        "Referer": DOMAIN + "/"
       }
     }));
   }
@@ -3425,7 +3425,7 @@ var _Sources = (() => {
               const response2 = await performComix(requestManager, App.createRequest({
                 url,
                 method: "GET",
-                headers: { "Referer": "https://comix.to/", "Cache-Control": "no-cache" }
+                headers: { "Referer": DOMAIN + "/", "Cache-Control": "no-cache" }
               }));
               throwIfSecurityCheck(response2, requestManager);
               if (response2.status < 200 || response2.status >= 300) throw new Error(`key discovery HTTP ${response2.status} for ${url}`);
@@ -3602,7 +3602,7 @@ var _Sources = (() => {
           App.createDUISection({
             id: "network_settings",
             header: "Network",
-            footer: "Used for every comix.to request and the cloud-button (web view) bypass. Typing a Custom User-Agent overrides the selection above it; clear it to go back. comix's security-check pass only works with the User-Agent it was issued to, so after changing either, complete the security check again.",
+            footer: "Used for every comix request and the cloud-button (web view) bypass. Typing a Custom User-Agent overrides the selection above it; clear it to go back. comix's security-check pass only works with the User-Agent it was issued to, so after changing either, complete the security check again.",
             isHidden: false,
             rows: async () => keepAlive([
               App.createDUISelect({
@@ -4184,10 +4184,10 @@ var _Sources = (() => {
     return /\.(webp|png|jpe?g|avif)(\?|#|$)/i.test(url) || /wowpic\d*\.|\/h?s?i+\d*\//i.test(url);
   }
   function isComixUrl(url) {
-    return /^https?:\/\/([^/]+\.)?comix\.to(\/|$|\?|#)/i.test(url ?? "");
+    return /^https?:\/\/([^/]+\.)?comix\.(to|li|st|ws)(\/|$|\?|#)/i.test(url ?? "");
   }
   var ComixToInfo = {
-    version: "1.9.35",
+    version: "1.9.36",
     name: "ComixTo",
     icon: "icon.png",
     author: "acepilot147",
@@ -4645,7 +4645,7 @@ var _Sources = (() => {
       });
     }
     /**
-     * User-Agent for every comix.to request and the cloud-button bypass: the
+     * User-Agent for every comix request and the cloud-button bypass: the
      * Network settings (Custom User-Agent text, else the selected preset), else
      * Paperback's default. Both must match —
      * comix's security-check pass (waf_pass) is only accepted with the UA it was
