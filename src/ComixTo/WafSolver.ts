@@ -18,8 +18,8 @@
 import { CHECK_FOR_UPDATE, SOLVE_SECURITY_CHECK } from "./UserErrors";
 import { Request, RequestManager, Response } from "@paperback/types";
 import { base64ToBytes, decodeDataUrl, Pixels } from "./ImageDecode";
+import { DOMAIN, HOST } from "./Common";
 
-const DOMAIN = "https://comix.to";
 
 const SHAPES = [
     "AAAAAH4AAAAAAAAf8AAAAAAAA/+AAAAAAAB//AAAAAAAB//gAAAAAAB//gAAAA8AB//wAAAB+AD//wAAAD/gD//+AAAH/gD///wAAH/wD///8AAP/4D///+AAP/8H////AAP/+H////AAP/+H////AAP//H////AAf//n////AB///3///+AH///3///8AP///////wAf///////gA///////+AA///////4AA///////wAA////////wAf////////8f////////+P////////+H/////////A/////////AB////////AAAf//////AAA//////+AAB//////8AAH//////4AAP//////wAAf//////gAB//////+AAD//////8AAH//////8AAP//////8AAf//////8AAf///9//8AAf///9//8AA////87/8AAf///85/4AAf///48/4AAP///48fwAAD///48HAAAAA//4+AAAAAA//w+AAAAAAf/w+AAAAAAf/w+AAAAAAP/h+AAAAAAH/B+AAAAAAD8B4AAAAAAAADwAAAAAAAADAAAAAAAAACAAAAAAAAAAAAAA",
@@ -463,13 +463,13 @@ function storeWafPass(requestManager: RequestManager, response: Response): void 
         const store = requestManager.cookieStore;
         if (!store) return;
         for (const c of store.getAllCookies()) {
-            if (c.name === "waf_pass" && c.domain.replace(/^\./, "").endsWith("comix.to") && c.value !== value) store.removeCookie(c);
+            if (c.name === "waf_pass" && c.domain.replace(/^\./, "").endsWith(HOST) && c.value !== value) store.removeCookie(c);
         }
         if (store.getAllCookies().some((c) => c.name === "waf_pass" && c.value === value)) return;
         store.addCookie(App.createCookie({
             name: "waf_pass",
             value,
-            domain: "comix.to",
+            domain: HOST,
             path: "/",
             expires: fromValue ? new Date(Number(fromValue[1]) * 1000) : new Date(Date.now() + 5 * 60 * 1000),
         }));

@@ -8,7 +8,7 @@ import ts from 'typescript';
 
 const source = new URL('../../src/ComixTo/ComixKeyManager.ts', import.meta.url);
 const keys = () => ({ prefix: 'new.', macBytes: 12, istate: Array(8).fill(1), ostate: Array(8).fill(2), table: Array.from({ length: 1024 }, (_, i) => i % 256) });
-const root = 'https://comix.to/assets/build/test/dist/';
+const root = 'https://comix.li/assets/build/test/dist/';
 function setup({ stored, extraction = keys, storeError = false } = {}) {
     let value = stored, extracts = 0, reads = 0, writes = 0, now = 100000;
     const graphs = [];
@@ -17,6 +17,7 @@ function setup({ stored, extraction = keys, storeError = false } = {}) {
     const code = ts.transpileModule(readFileSync(source, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText;
     const exports = {};
     vm.runInContext(`(function(exports, require){${code}\n})`, realm)(exports, (name) => {
+        if (name === './Common') return { DOMAIN: 'https://comix.li', HOST: 'comix.li', API_BASE: 'https://comix.li/api/v1' };
         assert.equal(name, './ComixApicore');
         return {
             apicoreImport: s => /from"([^"]+)"/.exec(s)?.[1] ?? null,
@@ -29,7 +30,7 @@ function setup({ stored, extraction = keys, storeError = false } = {}) {
     const manager = new exports.ComixKeyManager(state, () => now);
     const urls = [];
     const pages = {
-        'https://comix.to/': `<script type="module" src="${root}main-xyz.js"></script>`,
+        'https://comix.li/': `<script type="module" src="${root}main-xyz.js"></script>`,
         [`${root}main-xyz.js`]: 'import {a} from "./apicore-test-xyz.js";',
         [`${root}apicore-test-xyz.js`]: 'import{a}from"./helpers-xyz.js";export{a};',
         [`${root}helpers-xyz.js`]: 'const a=1;export{a};',
@@ -124,9 +125,9 @@ for (const stored of ['{broken', JSON.stringify({ schema: 99 }), JSON.stringify(
 for (const url of ['https://evil.invalid/main-x.js', '//evil.invalid/main-x.js', '/@waf/main-x.js', '/assets/%2e%2e/main-x.js']) {
     test('rejects untrusted discovery asset ' + url, async () => {
         const x = setup();
-        x.pages['https://comix.to/'] = `<script type="module" src="${url}"></script>`;
+        x.pages['https://comix.li/'] = `<script type="module" src="${url}"></script>`;
         await assert.rejects(x.manager.discover(x.fetch), /not allowed/);
-        assert.deepEqual(x.urls, ['https://comix.to/']);
+        assert.deepEqual(x.urls, ['https://comix.li/']);
         assert.equal(x.counts().extracts, 0);
     });
 }
@@ -134,12 +135,12 @@ for (const url of ['https://evil.invalid/main-x.js', '//evil.invalid/main-x.js',
 test('ignores unrelated external module tags before or after the real main', async () => {
     for (const first of [true, false]) {
         const x = setup();
-        const real = x.pages['https://comix.to/'];
+        const real = x.pages['https://comix.li/'];
         const external = '<script type="module" src="https://cdn.example.invalid/main-analytics.js"></script>';
-        x.pages['https://comix.to/'] = first ? external + real : real + external;
+        x.pages['https://comix.li/'] = first ? external + real : real + external;
         const record = await x.manager.discover(x.fetch);
         assert.equal(record.keys.prefix, 'new.');
-        assert.deepEqual(x.urls, ['https://comix.to/', `${root}main-xyz.js`, `${root}apicore-test-xyz.js`, `${root}helpers-xyz.js`]);
+        assert.deepEqual(x.urls, ['https://comix.li/', `${root}main-xyz.js`, `${root}apicore-test-xyz.js`, `${root}helpers-xyz.js`]);
     }
 });
 
@@ -148,7 +149,7 @@ for (const kind of ['main', 'helper']) test(`rejects off-origin ${kind} dependen
     if (kind === 'main') x.pages[`${root}main-xyz.js`] = 'import{a}from"https://cdn.example.invalid/assets/apicore-test-x.js";';
     else x.pages[`${root}apicore-test-xyz.js`] = 'import{a}from"https://cdn.example.invalid/assets/helper-x.js";export{a};';
     await assert.rejects(x.manager.discover(x.fetch), /origin is not allowed.*cdn\.example\.invalid/);
-    assert.ok(x.urls.every(u => u.startsWith('https://comix.to/')));
+    assert.ok(x.urls.every(u => u.startsWith('https://comix.li/')));
 });
 
 test('failed extraction leaves the good persisted record untouched', async () => {

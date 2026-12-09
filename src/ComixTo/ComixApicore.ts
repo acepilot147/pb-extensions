@@ -22,6 +22,7 @@
 
 import { fastGenerateHash, SignerKeys } from "./ComixFastSigner";
 import { TextEncoderShim, TextDecoderShim, URLShim, URLSearchParamsShim, BlobShim, atobShim, btoaShim } from "./ComixPolyfills";
+import { API_BASE, DOMAIN, HOST } from "./Common";
 
 export interface ApicoreKeys extends SignerKeys {
     table: number[];
@@ -124,7 +125,7 @@ function boot(graph: ApicoreModuleGraph, net: Net, onBuffer: (u: Uint8Array) => 
         abort() { /* not needed */ }
         send() {
             Promise.resolve().then(() => {
-                const url = /^https?:/.test(this.url) ? this.url : "https://comix.to" + (this.url.startsWith("/") ? "" : "/") + this.url;
+                const url = /^https?:/.test(this.url) ? this.url : DOMAIN + (this.url.startsWith("/") ? "" : "/") + this.url;
                 const r = net(url, this.method.toUpperCase()) ?? OK;
                 this.status = r.status; this.statusText = "OK";
                 this.headers = {};
@@ -143,7 +144,7 @@ function boot(graph: ApicoreModuleGraph, net: Net, onBuffer: (u: Uint8Array) => 
             getElementsByTagName: () => [], addEventListener: noop, removeEventListener: noop,
         },
         navigator: { appCodeName: "Mozilla", userAgent: UA, language: "en-US", languages: ["en-US"], cookieEnabled: true, webdriver: false, product: "Gecko", platform: "iPhone", onLine: true },
-        location: { href: "https://comix.to/", origin: "https://comix.to", protocol: "https:", host: "comix.to", hostname: "comix.to", port: "", pathname: "/", search: "", hash: "", reload: noop, assign: noop, replace: noop },
+        location: { href: DOMAIN + "/", origin: DOMAIN, protocol: "https:", host: HOST, hostname: HOST, port: "", pathname: "/", search: "", hash: "", reload: noop, assign: noop, replace: noop },
         history: { pushState: noop, replaceState: noop, back: noop },
         screen: { width: 390, height: 844 },
         XMLHttpRequest: XHR,
@@ -250,7 +251,7 @@ export async function extractApicoreModuleKeys(graph: ApicoreModuleGraph, preloa
             requests.length = 0;
             try { await settle(Promise.resolve().then(() => f(probe))); } catch { /* not it */ }
             const r = requests[0];
-            if (r && r.method === "GET" && r.url.split("?")[0] === "https://comix.to/api/v1" + probe && /[?&]_=/.test(r.url)) get = f;
+            if (r && r.method === "GET" && r.url.split("?")[0] === API_BASE + probe && /[?&]_=/.test(r.url)) get = f;
         }
         if (get) break;
     }

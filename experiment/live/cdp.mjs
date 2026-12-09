@@ -1,9 +1,9 @@
-// Minimal Chrome DevTools Protocol driver for talking to comix.to from a real
-// browser. comix.to serves Cloudflare challenges to Node fetch / curl / headless
+// Minimal Chrome DevTools Protocol driver for talking to comix.li from a real
+// browser. comix.li serves Cloudflare challenges to Node fetch / curl / headless
 // Chrome, but a *headed* Chrome passes in ~1 s, so everything live goes through it.
 //
 //   const b = await launch();          // opens a visible Chrome window
-//   await b.goto("https://comix.to/");
+//   await b.goto("https://comix.li/");
 //   const text = await b.fetchText(url); // fetch() inside the page (carries its cookies)
 //   b.close();
 

@@ -19,6 +19,7 @@ import { fastDecryptComixPayload } from "./ComixFastDecrypt";
 import { emit } from "./Telemetry";
 import { solveWafCaptcha } from "./WafSolver";
 import { CANT_READ_DATA, CHECK_FOR_UPDATE, GOT_WEB_PAGE, SOLVE_SECURITY_CHECK, UserFacingError, diag, httpErrorMessage, keysChangedMessage } from "./UserErrors";
+import { API_BASE, DOMAIN, HOST } from "./Common";
 
 // Paths the live bundle's request interceptor signs — verified by probing the
 // booted bundle (experiment/crypto-pipeline). As of bundle 6ffb/625d… (2026-06)
@@ -53,7 +54,7 @@ export function generateHash(rawPath: string, keys?: SignerKeys): string {
  * because the server re-canonicalizes whatever we send.
  */
 export function signUrl(url: string, keys?: SignerKeys): string {
-    const path = url.replace("https://comix.to/api/v1", "").split("?")[0]!;
+    const path = url.replace(API_BASE, "").split("?")[0]!;
     if (!isSignedPath(path)) return url;
     const q = url.indexOf("?");
     if (q >= 0) {
@@ -169,7 +170,7 @@ export function throwIfSecurityCheck(response: Response, requestManager?: Reques
 
     let cookies: Cookie[] | null = null;
     try { cookies = requestManager?.cookieStore?.getAllCookies() ?? null; } catch { cookies = null; }
-    const pass = cookies?.find((c) => c.name === "waf_pass" && c.domain.replace(/^\./, "").endsWith("comix.to"));
+    const pass = cookies?.find((c) => c.name === "waf_pass" && c.domain.replace(/^\./, "").endsWith(HOST));
     const expiry = pass ? wafPassExpiry(pass) : null;
     const now = Date.now();
     const autoSolveFailure = lastWafSolve && !lastWafSolve.ok && now - lastWafSolve.at < SOLVE_RETRY_MS ? lastWafSolve.reason : null;
@@ -202,7 +203,7 @@ async function requestSignedUrl(requestManager: RequestManager, url: string): Pr
         headers: {
             "Accept": "application/json",
             "X-Requested-With": "XMLHttpRequest",
-            "Referer": "https://comix.to/",
+            "Referer": DOMAIN + "/",
         },
     }));
 }
@@ -350,7 +351,7 @@ export function fetchSigned<T>(
                     candidate = await manager.discover(async (url) => {
                         // Already inside the queue: don't recursively scheduleComix.
                         const response = await performComix(requestManager, App.createRequest({
-                            url, method: "GET", headers: { "Referer": "https://comix.to/", "Cache-Control": "no-cache" },
+                            url, method: "GET", headers: { "Referer": DOMAIN + "/", "Cache-Control": "no-cache" },
                         }));
                         throwIfSecurityCheck(response, requestManager);
                         if (response.status < 200 || response.status >= 300) throw new Error(`key discovery HTTP ${response.status} for ${url}`);

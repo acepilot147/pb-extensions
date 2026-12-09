@@ -19,7 +19,7 @@ b.on((m) => {
 await b.send("Network.enable");
 
 try {
-  await b.goto("https://comix.to/");
+  await b.goto("https://comix.li/");
   const links = async () => JSON.parse(await b.evaluate('JSON.stringify([...new Set([...document.querySelectorAll("a[href]")].map(a => a.href))])'));
   const title = process.argv[2] ?? (await links()).find((h) => /\/title\/[^/]+$/.test(h));
   if (!title) throw new Error(`no title link on the homepage (landed on ${await b.evaluate("location.href")})`);
@@ -43,7 +43,7 @@ try {
   };
   writeFileSync(join(HERE, "capture.json"), JSON.stringify(out, null, 2));
   console.log(`build ${out.build} | key ${keyIds.join(",") || "?"} | WAF ${waf ? "CHALLENGING" : "clear"} | landed ${out.landedOn}`);
-  for (const r of api) console.log(`  ${r.status} ${r.url.replace("https://comix.to", "")}`);
+  for (const r of api) console.log(`  ${r.status} ${r.url.replace("https://comix.li", "")}`);
   console.log(`  secure: ${secureUrl}`);
 } finally {
   b.close();

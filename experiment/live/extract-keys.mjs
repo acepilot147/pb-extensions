@@ -57,7 +57,7 @@ async function capture(titleUrl) {
   try {
     await b.send("Network.enable");
     await b.send("Page.addScriptToEvaluateOnNewDocument", { source: HOOK });
-    await b.goto("https://comix.to/");
+    await b.goto("https://comix.li/");
     const links = async () => JSON.parse(await b.evaluate('JSON.stringify([...new Set([...document.querySelectorAll("a[href]")].map(a => a.href))])'));
     const title = titleUrl ?? (await links()).find((h) => /\/title\/[^/]+$/.test(h));
     if (!title) throw new Error(`no title link (landed on ${await b.evaluate("location.href")} — WAF?)`);

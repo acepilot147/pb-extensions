@@ -52,7 +52,7 @@ function rotatedKeys(macBytes = 19) {
 
 const signVectors = [
     ["/manga/abc/chapters", "/manga/abc/chapters"],
-    ["https://comix.to/api/v1/manga?b=2&a=1", "/manga?a=1&b=2"],
+    ["https://comix.li/api/v1/manga?b=2&a=1", "/manga?a=1&b=2"],
     ["/api/v1/manga?z=last&keyword=%E6%97%A5%E6%9C%AC%E8%AA%9E+%F0%9F%98%80&genres[]=8&genres[]=3&order[number]=desc", "/manga?genres[0]=8&genres[1]=3&keyword=日本語 😀&order[number]=desc&z=last"],
     ["/manga?keyword=a%2Bb+%26+x%3Dy&empty&n=1&n=2", "/manga?empty=&keyword=a+b & x=y&n=1&n=2"],
     ["/日本語/😀?z=é&a=✓", "/日本語/😀?a=✓&z=é"],

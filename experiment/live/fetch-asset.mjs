@@ -1,4 +1,4 @@
-// Download one or more comix.to assets through a real Chrome into experiment/live/assets/.
+// Download one or more comix.li assets through a real Chrome into experiment/live/assets/.
 //   node experiment/live/fetch-asset.mjs <url>...
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -8,7 +8,7 @@ const dir = join(dirname(fileURLToPath(import.meta.url)), "assets");
 mkdirSync(dir, { recursive: true });
 const b = await launch();
 try {
-  await b.goto("https://comix.to/", 1500);
+  await b.goto("https://comix.li/", 1500);
   for (const u of process.argv.slice(2)) {
     const r = await b.fetchText(u);
     const f = join(dir, u.split("/").pop().split("?")[0]);

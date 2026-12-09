@@ -83,7 +83,7 @@ export const getUploaderInput = async (stateManager: SourceStateManager): Promis
     return (await stateManager.retrieve('uploader_input') as string) ?? '';
 }
 
-// User-Agent for every comix.to request and the cloud-button bypass request.
+// User-Agent for every comix request and the cloud-button bypass request.
 // Priority: Custom User-Agent text (if anything is typed) > the selected preset
 // > Paperback's default. Presets: Apple-WebKit entries from keiyoushi's list
 // (keiyoushi.github.io/user-agents/user-agents.json, snapshot 2026-10) — Paperback
@@ -205,7 +205,7 @@ export const contentSettings = (stateManager: SourceStateManager, requestManager
                 App.createDUISection({
                     id: 'network_settings',
                     header: 'Network',
-                    footer: "Used for every comix.to request and the cloud-button (web view) bypass. Typing a Custom User-Agent overrides the selection above it; clear it to go back. comix's security-check pass only works with the User-Agent it was issued to, so after changing either, complete the security check again.",
+                    footer: "Used for every comix request and the cloud-button (web view) bypass. Typing a Custom User-Agent overrides the selection above it; clear it to go back. comix's security-check pass only works with the User-Agent it was issued to, so after changing either, complete the security check again.",
                     isHidden: false,
                     rows: async () => keepAlive([
                         App.createDUISelect({

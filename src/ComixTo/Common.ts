@@ -1,5 +1,8 @@
-export const API_BASE = "https://comix.to/api/v1";
-export const DOMAIN = "https://comix.to";
+// comix left comix.to in 2026-12 (its pages now 302 to /user/domain-move).
+// Official mirrors, per https://mycomix.info: comix.li, comix.st, comix.ws.
+export const HOST = "comix.li";
+export const DOMAIN = `https://${HOST}`;
+export const API_BASE = `${DOMAIN}/api/v1`;
 
 /**
  * Make a site-relative path absolute ("/images/covers/…", which is how the API

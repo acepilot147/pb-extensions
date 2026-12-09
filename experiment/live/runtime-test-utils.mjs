@@ -12,7 +12,7 @@ export function bareRealm(globals = {}) {
 }
 export function loadTs(realm, name, cache = new Map()) {
     if (cache.has(name)) return cache.get(name);
-    assert.match(name, /^Comix[A-Za-z]+$/);
+    assert.match(name, /^(Comix[A-Za-z]+|Common)$/);
     const src = readFileSync(new URL(`../../src/ComixTo/${name}.ts`, import.meta.url), 'utf8');
     const code = ts.transpileModule(src, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText;
     const module = vm.runInContext('({ exports: {} })', realm);

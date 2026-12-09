@@ -1,7 +1,8 @@
 import { extractApicoreModuleKeys, apicoreImports, ApicoreKeys, ApicoreModuleGraph } from "./ComixApicore";
+import { DOMAIN } from "./Common";
 
 export const COMIX_KEYS_CACHE = "comix_live_keys_v1";
-const ORIGIN = "https://comix.to";
+const ORIGIN = DOMAIN;
 
 interface State {
     retrieve(key: string): Promise<unknown>;

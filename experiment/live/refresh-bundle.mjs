@@ -19,7 +19,7 @@ if (!cap.secureUrl || !cap.cfg) throw new Error("capture.json has no secureUrl/c
 const b = await launch();
 let text;
 try {
-  await b.goto("https://comix.to/", 1500);
+  await b.goto("https://comix.li/", 1500);
   const r = await b.fetchText(cap.secureUrl, { Accept: "application/javascript,*/*;q=0.9" });
   if (r.status !== 200 || !/export\s*\{/.test(r.text)) throw new Error(`secure.js download failed: HTTP ${r.status}`);
   text = r.text;

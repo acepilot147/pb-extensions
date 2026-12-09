@@ -31,7 +31,7 @@ async function sample() {
   const at = new Date().toISOString();
   const row = { at };
   try {
-    const r = await fetch("https://comix.to/", { headers: { "User-Agent": UA, Accept: "text/html" } });
+    const r = await fetch("https://comix.li/", { headers: { "User-Agent": UA, Accept: "text/html" } });
     const t = await r.text();
     row.home = r.status;
     row.cf = /just a moment/i.test(t);
@@ -39,9 +39,9 @@ async function sample() {
     if (row.build) row.builtAt = new Date(parseInt(row.build, 36) * 1000).toISOString();
   } catch (e) { row.homeError = String(e.message ?? e); }
   try {
-    const u = "https://comix.to/api/v1/manga/z0l20";
+    const u = "https://comix.li/api/v1/manga/z0l20";
     const tok = fastGenerateHash(u);
-    const r = await fetch(`${u}?_=${tok}`, { headers: { "User-Agent": UA, Accept: "application/json", Referer: "https://comix.to/" } });
+    const r = await fetch(`${u}?_=${tok}`, { headers: { "User-Agent": UA, Accept: "application/json", Referer: "https://comix.li/" } });
     const body = await r.text();
     row.key = tok.slice(0, tok.indexOf(".") + 1);
     row.keyStatus = r.status;

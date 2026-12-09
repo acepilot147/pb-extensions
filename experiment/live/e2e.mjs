@@ -24,7 +24,7 @@ async function importTs(rel) {
 const { fastGenerateHash } = await importTs("src/ComixTo/ComixFastSigner.ts");
 const { fastDecryptComixPayload } = await importTs("src/ComixTo/ComixFastDecrypt.ts");
 
-const A = "https://comix.to/api/v1";
+const A = "https://comix.li/api/v1";
 const slug = process.argv[2] ?? "3rdr3";
 const signed = (p) => /^\/manga(?:\/|$)/.test(p) || /^\/chapters\/[^/]+/.test(p);
 const signUrl = (url) => {
@@ -36,7 +36,7 @@ const kw = (s) => encodeURIComponent(s).replace(/%20/g, "+");
 const b = await launch();
 let ok = 0, total = 0;
 try {
-  await b.goto("https://comix.to/");
+  await b.goto("https://comix.li/");
   const summarize = (res) => Array.isArray(res) ? `array[${res.length}]`
     : res?.items ? `items[${res.items.length}]` : res?.pages ? `pages[${res.pages.items.length}]`
     : res?.title ? `title="${res.title}"` : JSON.stringify(res).slice(0, 80);

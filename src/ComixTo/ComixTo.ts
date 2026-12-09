@@ -71,11 +71,11 @@ function isImageRequestUrl(url: string): boolean {
 // Is this a request to comix.to itself (site pages, /api/v1), as opposed to a
 // third-party image host?
 function isComixUrl(url: string): boolean {
-  return /^https?:\/\/([^/]+\.)?comix\.to(\/|$|\?|#)/i.test(url ?? "");
+  return /^https?:\/\/([^/]+\.)?comix\.(to|li|st|ws)(\/|$|\?|#)/i.test(url ?? "");
 }
 
 export const ComixToInfo: SourceInfo = {
-  version: "1.9.35",
+  version: "1.9.36",
   name: "ComixTo",
   icon: "icon.png",
   author: "acepilot147",
@@ -672,7 +672,7 @@ requestManager = App.createRequestManager({
   }
 
   /**
-   * User-Agent for every comix.to request and the cloud-button bypass: the
+   * User-Agent for every comix request and the cloud-button bypass: the
    * Network settings (Custom User-Agent text, else the selected preset), else
    * Paperback's default. Both must match —
    * comix's security-check pass (waf_pass) is only accepted with the UA it was
